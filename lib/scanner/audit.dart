@@ -1,5 +1,7 @@
 import '../data/rules.dart';
 
+bool looksBlurry(num sharpness) => sharpness < 60;
+
 Json audit(Json draft) {
   final Json h = draft['header'],
       s = draft['summary'],
@@ -57,9 +59,10 @@ Json audit(Json draft) {
       warnings['cash'] = 'Check cash and change.';
     }
   }
-  if ((draft['blur_score'] ?? 100) < 60) {
+  if (looksBlurry(draft['blur_score'] ?? 100)) {
     flags.add('blur');
-    warnings['general'] = 'Photo looks blurry. Check the numbers.';
+    warnings['general'] =
+        'This image looks blurry. Check for missing items and incorrect prices before saving.';
   }
   if ((stats['box_count'] ?? 0) == 0 || (stats['min_confidence'] ?? 0) < .65) {
     flags.add('ocr');

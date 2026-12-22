@@ -3,6 +3,7 @@ part of 'app.dart';
 typedef Visual = (Color, Color, IconData);
 Visual visual(String name) {
   final n = name.toLowerCase();
+  if (n.contains(' + ')) return (green, mint, Icons.grid_view_outlined);
   if (RegExp('food|meal|dining').hasMatch(n)) {
     return (green, mint, Icons.restaurant_outlined);
   }
@@ -75,8 +76,9 @@ Widget limit(BuildContext c, int spent, int plan) =>
 
 Widget purchaseRow(BuildContext c, Session s, Json t) {
   final name = t['category_name'] as String;
+  final purchase = t['purchase'] as Json? ?? t;
   return InkWell(
-    onTap: () => detail(c, s, t),
+    onTap: () => detail(c, s, purchase),
     child: Padding(
       padding: const EdgeInsets.symmetric(vertical: 10),
       child: Row(
@@ -100,6 +102,9 @@ Widget purchaseRow(BuildContext c, Session s, Json t) {
                   '${display(t['transaction_date'])} · $name · ${t['receipt_id'] == null ? 'Manual' : 'Receipt'}',
                   style: caption,
                 ),
+                if (t['purchase'] != null &&
+                    (purchase['allocations'] as Rows).length > 1)
+                  Text('Share of ${rm(purchase['total_sen'])}', style: caption),
               ],
             ),
           ),
@@ -601,7 +606,10 @@ class Expenses extends StatelessWidget {
         key: const Key('categories'),
       ),
       if (s.w != null) Text('Week ${s.w} · ${b.range(s.w!)}', style: caption),
-      pair('${list.length} purchases', rm(list.sum('total_sen'))),
+      pair(
+        list.length == 1 ? '1 purchase' : '${list.length} purchases',
+        rm(list.sum('total_sen')),
+      ),
       gap,
       AnimatedSwitcher(
         duration: motion(c, 150),

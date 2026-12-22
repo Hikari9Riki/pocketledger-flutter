@@ -9,6 +9,7 @@ import 'package:image_picker/image_picker.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:path/path.dart' as path;
 import '../data/ledger.dart';
+import '../data/allocations.dart';
 import '../data/rules.dart';
 import '../scanner/scanner.dart';
 import '../scanner/audit.dart';

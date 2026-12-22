@@ -5,7 +5,14 @@ class Scan extends StatefulWidget {
   final String? initial;
   final Future<String?> Function()? camera;
   final Future<String?> Function()? gallery;
-  final Future<Json> Function(Ledger, int, String, void Function(String)) scan;
+  final Future<Json> Function(
+    Ledger,
+    int,
+    String,
+    void Function(String), {
+    BlurPrompt? onBlur,
+  })
+  scan;
   const Scan(
     this.s, {
     super.key,
@@ -31,6 +38,43 @@ class _ScanState extends State<Scan> {
     }
   }
 
+  Future<PhotoChoice> checkPhoto() async {
+    if (!mounted || ModalRoute.of(context)?.isCurrent != true) {
+      return PhotoChoice.cancel;
+    }
+    return await sheet<PhotoChoice>(
+          context,
+          Builder(
+            builder: (c) => Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                heading('Photo looks blurry'),
+                gap,
+                const Text(
+                  'We may miss items or read prices incorrectly. Take another photo in good light. Hold your phone steady and tap the receipt to focus.',
+                ),
+                space,
+                action(
+                  'Retake photo',
+                  () => Navigator.pop(c, PhotoChoice.retake),
+                  icon: Icons.camera_alt_outlined,
+                ),
+                gap,
+                OutlinedButton(
+                  onPressed: () => Navigator.pop(c, PhotoChoice.gallery),
+                  child: const Text('Choose another photo'),
+                ),
+                TextButton(
+                  onPressed: () => Navigator.pop(c, PhotoChoice.review),
+                  child: const Text('Use this photo'),
+                ),
+              ],
+            ),
+          ),
+        ) ??
+        PhotoChoice.cancel;
+  }
+
   Future<void> pick(String? kind) async {
     if (busy) return;
     setState(() {
@@ -38,7 +82,7 @@ class _ScanState extends State<Scan> {
       stage = 'Choose receipt';
       error = '';
     });
-    String? source;
+    String? source, retry;
     try {
       if (kind == null) {
         source = widget.initial;
@@ -62,7 +106,7 @@ class _ScanState extends State<Scan> {
       final s = widget.s;
       final record = await widget.scan(s.ledger, s.budget!.id, source, (v) {
         if (mounted) setState(() => stage = v);
-      });
+      }, onBlur: checkPhoto);
       if (!mounted) return;
       if (record['status'] == 'confirmed') {
         final t = (await s.ledger.db.query(
@@ -81,6 +125,12 @@ class _ScanState extends State<Scan> {
           );
         }
       }
+    } on ScanInterrupted catch (stop) {
+      retry = switch (stop.choice) {
+        PhotoChoice.retake => 'camera',
+        PhotoChoice.gallery => 'gallery',
+        _ => null,
+      };
     } on PlatformException {
       if (mounted) {
         setState(
@@ -102,6 +152,7 @@ class _ScanState extends State<Scan> {
     } finally {
       if (mounted) setState(() => busy = false);
     }
+    if (mounted && retry != null) await pick(retry);
   }
 
   @override
@@ -155,6 +206,13 @@ Future<void> detail(
   Json t, {
   bool existing = false,
 }) async {
+  if (t['allocations'] == null) {
+    t = await s.ledger.purchaseDetails(t['transaction_id']);
+  }
+  final parts = t['allocations'] as Rows;
+  final names = {
+    for (final part in parts) part['category_id']: part['category_name'],
+  };
   final Json? doc = t['receipt_id'] == null
       ? null
       : await s.ledger.receipt(t['receipt_id']);
@@ -169,7 +227,15 @@ Future<void> detail(
           heading(existing ? 'Already saved' : 'Purchase'),
           gap,
           ...summary(t),
-          if (t['category_name'] != null) pair('Category', t['category_name']),
+          if (parts.length == 1)
+            pair('Category', t['category_name'])
+          else ...[
+            gap,
+            const Text('Category totals', style: titleStyle),
+            for (final part in parts)
+              pair(part['category_name'], rm(part['amount_sen'])),
+            const Divider(),
+          ],
           pair('Entry', doc == null ? 'Manual' : 'Receipt'),
           if (t['memo'] != null) Text(t['memo']),
           if (t['duplicate_resolution_reason'] != null)
@@ -177,7 +243,7 @@ Future<void> detail(
           if (doc != null) ...[
             for (final item in jsonDecode(doc['confirmed_json'])['items'])
               pair(
-                '${item['quantity']} × ${item['description']}',
+                "${item['quantity'] ?? 1} × ${item['description'] ?? 'Item'} · ${names[item['category_id'] ?? t['category_id']]}",
                 item['line_total_sen'] == null
                     ? '—'
                     : rm(item['line_total_sen']),
@@ -346,6 +412,9 @@ class _ReviewState extends State<Review> with WidgetsBindingObserver {
   note = old?['memo'] ?? base['memo'] ?? '',
   reason = base['discrepancy_reason'] ?? '';
   late int? category = old?['category_id'] ?? base['category_id'];
+  late final Map<int, String> categoryNames = {
+    for (final cat in b.categories) cat['category_id']: cat['category_name'],
+  };
   late int revision = old?['revision'] ?? doc?['draft_revision'] ?? 1;
   late bool only = base['total_only_confirmed'] == true,
       inclusive = totals['tax_inclusive'] == true;
@@ -366,6 +435,10 @@ class _ReviewState extends State<Review> with WidgetsBindingObserver {
     for (final item in base['items'] ?? [])
       <String, dynamic>{
         'description': item['description'],
+        'category_id': item.containsKey('category_id')
+            ? item['category_id']
+            : category,
+        'suggested': item['suggested'] == true,
         'quantity': item['quantity'],
         'unit': item['unit'] ?? amount(item['unit_price_sen']),
         'line': item['line'] ?? amount(item['line_total_sen']),
@@ -380,7 +453,10 @@ class _ReviewState extends State<Review> with WidgetsBindingObserver {
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
-    if (!b.categories.any((x) => x['category_id'] == category)) category = null;
+    if (!categoryNames.containsKey(category)) category = null;
+    for (final item in items) {
+      if (!categoryNames.containsKey(item['category_id'])) suggest(item);
+    }
     evidence.page = base['page'] ?? 1;
     evidence.enhanced = base['enhanced'] == true;
     if (base['zoom'] != null) {
@@ -418,6 +494,41 @@ class _ReviewState extends State<Review> with WidgetsBindingObserver {
     if (draft) {
       debounce?.cancel();
       debounce = Timer(const Duration(milliseconds: 350), persist);
+    }
+  }
+
+  void suggest(Json item) {
+    final id = suggestCategory(item['description'] ?? '', categoryNames);
+    item['category_id'] = id;
+    item['suggested'] = id != null;
+  }
+
+  Widget categoryTotals(Json review) {
+    final lines = (review['items'] as List).cast<Json>();
+    final int? value = review['summary']['total_sen'];
+    final missing = lines.where((i) => i['category_id'] == null).length;
+    if (missing > 0) {
+      return warning(
+        missing == 1
+            ? 'Choose a category for 1 item.'
+            : 'Choose categories for $missing items.',
+      );
+    }
+    if (value == null || value <= 0) return const SizedBox.shrink();
+    try {
+      final parts = allocateReceipt(lines, value, lines.first['category_id']);
+      return panel([
+        const Text('Category totals', style: titleStyle),
+        for (final part in parts.entries)
+          pair(categoryNames[part.key]!, rm(part.value)),
+        if (parts.length > 1 && lines.sum('line_total_sen') != value)
+          const Text(
+            'Tax, discounts, rounding and any other difference are shared in proportion to item prices.',
+            style: caption,
+          ),
+      ], color: mint);
+    } on Problem catch (e) {
+      return warning(e.message);
     }
   }
 
@@ -601,15 +712,26 @@ class _ReviewState extends State<Review> with WidgetsBindingObserver {
       if (!mounted || dirty && draft) return;
       requiredText(name, 'merchant', 160);
       week(b.start, day);
-      if (category == null) {
+      if (items.isEmpty && category == null) {
         throw const Problem('Choose a category.', 'Category');
       }
+      if (items.any(
+        (i) => clean(i['description']).isEmpty && clean(i['line']).isEmpty,
+      )) {
+        throw const Problem('Fill in or remove the empty item.', 'Items');
+      }
+      if (items.any((i) => i['category_id'] == null)) {
+        throw const Problem('Choose a category for each item.', 'Items');
+      }
+      final int postingCategory = items.isEmpty
+          ? category!
+          : items.first['category_id'];
       final value = sen(total);
       final checked = doc == null ? null : reviewed(strict: true);
       final s = widget.s;
       Future<int> commit([String? why]) => s.ledger.purchase(
         b.id,
-        category!,
+        postingCategory,
         name,
         day,
         value,
@@ -662,9 +784,8 @@ class _ReviewState extends State<Review> with WidgetsBindingObserver {
   @override
   Widget build(BuildContext c) {
     final isWide = MediaQuery.sizeOf(c).width >= 840 && !large(c);
-    final Json warnings = doc == null
-        ? {}
-        : reviewed()['audit']['field_warnings'];
+    final snapshot = doc == null ? null : reviewed();
+    final Json warnings = snapshot?['audit']['field_warnings'] ?? {};
     final Json scanHints = base['audit']?['field_warnings'] ?? {};
     String? hint(String key) {
       if (warnings[key] != null) return warnings[key];
@@ -709,18 +830,16 @@ class _ReviewState extends State<Review> with WidgetsBindingObserver {
             hint: bad == 'Date' ? error : hint('transaction_date'),
           ),
         ),
-        KeyedSubtree(
-          key: catKey,
-          child: options<int>(
-            'Category',
-            {
-              for (final cat in b.categories)
-                cat['category_id']: cat['category_name'],
-            },
-            category,
-            (x) => update(() => category = x),
+        if (items.isEmpty)
+          KeyedSubtree(
+            key: catKey,
+            child: options<int>(
+              'Category',
+              categoryNames,
+              category,
+              (x) => update(() => category = x),
+            ),
           ),
-        ),
         if (bad == 'Category') warning(error),
         field(
           'Total',
@@ -783,7 +902,27 @@ class _ReviewState extends State<Review> with WidgetsBindingObserver {
                 field(
                   'Item',
                   item['description'] ?? '',
-                  (x) => update(() => item['description'] = x),
+                  (x) => update(() {
+                    item['description'] = x;
+                    if (item['category_id'] == null ||
+                        item['suggested'] == true) {
+                      suggest(item);
+                    }
+                  }),
+                ),
+                KeyedSubtree(
+                  key: ValueKey(item['category_id']),
+                  child: options<int>(
+                    item['suggested'] == true
+                        ? 'Item category · Suggested'
+                        : 'Item category',
+                    categoryNames,
+                    item['category_id'],
+                    (x) => update(() {
+                      item['category_id'] = x;
+                      item['suggested'] = false;
+                    }),
+                  ),
                 ),
                 field(
                   'Quantity',
@@ -814,6 +953,7 @@ class _ReviewState extends State<Review> with WidgetsBindingObserver {
             onPressed: () => update(
               () => items.add({
                 'description': '',
+                'category_id': null,
                 'quantity': '1',
                 'unit': '',
                 'line': '',
@@ -846,6 +986,7 @@ class _ReviewState extends State<Review> with WidgetsBindingObserver {
               SelectableText((base['raw_rows'] as List? ?? []).join('\n')),
             ],
           ),
+          if (items.isNotEmpty) categoryTotals(snapshot!),
           gap,
         ],
         if (error.isNotEmpty) warning(error),

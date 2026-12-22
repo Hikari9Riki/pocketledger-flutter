@@ -118,6 +118,13 @@ void main() {
       await tap('Home');
       await tap('Awaiting review');
       await shot(t, 'review');
+      expect(find.text('Item category · Suggested'), findsOneWidget);
+      if (capture) {
+        await t.ensureVisible(find.text('Items (1)'));
+        await shot(t, 'item');
+        await t.ensureVisible(find.byType(TextFormField).first);
+        await t.pumpAndSettle();
+      }
       await t.enterText(find.byType(TextFormField).first, 'Campus Bakery');
       FocusManager.instance.primaryFocus?.unfocus();
       await t.pumpAndSettle();

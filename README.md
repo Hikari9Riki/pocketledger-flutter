@@ -6,15 +6,21 @@ An offline Flutter app for a 14-week semester. Scan a receipt, check its origina
 
 ## Android demo
 
-For [v1.0.1](https://github.com/Hikari9Riki/pocketledger-flutter/releases/tag/v1.0.1), install the APK over v1.0.0 and choose **Update**. Keep the existing app and its data. Both photo options now pass upright pixels directly to the reader. If it fails or returns no text, the app tries the bundled PP-OCR reader offline. Check the items against the original, especially on faded paper.
+Install the 1.0.2 demo APK over the previous demo and choose **Update** to keep your data. Existing purchases keep their original category until edited. The app can suggest categories for individual items on new receipts. Review the suggestions before saving.
 
 The local build is at `build/app/outputs/flutter-apk/app-release.apk`. Transfer it to a test phone and open the file to install. This release-mode build uses the local Android debug key for the demonstration. Configure a private release key before store distribution. The APK and signing keys are excluded from Git.
 
 1. Create a semester, pick the start date and divide the plan among categories. The term covers 98 calendar days including breaks.
 2. Add funding as pending or received. Use **Mark received** for a payment against pending funding.
-3. On Home, choose **Scan** for a photo, JPG, PNG or PDF. Use one receipt per document, up to 16 MiB, 25 megapixels per image or rendered page, and five pages. Keep the original on the phone.
-4. Use **View original** to zoom and switch pages. Check merchant, date, category, total and items. **Finish later** keeps a draft. Only save after checking the printed total. If the same purchase appears again, open the saved entry or provide a distinct time or reference and a reason.
+3. On Home, choose **Scan** for a photo, JPG, PNG or PDF. Use one receipt per document, up to 16 MiB, 25 megapixels per image or rendered page, and five pages. If a photo looks blurry, retake it, choose another image or continue and check for mistakes. Keep the original on the phone.
+4. Use **View original** to zoom and switch pages. Check the merchant, date, total and items. Choose a category for any unrecognized item and change any suggestion you disagree with. Check **Category totals** before saving. Manual entries and receipts without items use a single category. **Finish later** keeps a draft. Only save after checking the printed total. If the same purchase appears again, open the saved entry or provide a distinct time or reference and a reason.
 5. Use **Manual** for a stall without a receipt. Check the donut and the dated week in Budget. Select a row in Expenses to review or correct it. Closing a semester preserves its history and carries forward positive cash once.
+
+### How split receipts work
+
+A receipt is one purchase. Home, Expenses and Budget use each category’s share. With RM20 of food, RM10 of stationery and RM1.80 tax, Food gets RM21.20 and Academic gets RM10.60. The balance drops by RM31.80 once. Filtering by Academic shows its share. Tap the purchase to view or edit the whole receipt.
+
+The app groups line totals by category. Put a line discount in the category it reduces. The app shares tax, fees, receipt discounts, rounding and any confirmed difference in proportion to the category amounts, assigning spare sen by largest remainder. Splitting across categories needs a price on every line. If items are missing, correct the lines before accepting a difference.
 
 ## Build from source
 
@@ -29,7 +35,7 @@ flutter test --no-pub --concurrency=1 --reporter expanded
 flutter build apk --release
 ```
 
-For all three Windows fallback tests, set `$env:ORT_DLL` to the absolute path of an x64 ONNX Runtime 1.22+ `onnxruntime.dll` before running the tests. The tests can also use the existing v2 workspace runtime. Without either, these three Windows tests are skipped. The Android build bundles its own runtime.
+For the Windows fallback and blur tests, set `$env:ORT_DLL` to the absolute path of an x64 ONNX Runtime 1.22+ `onnxruntime.dll` before running the tests. The tests can also use the existing v2 workspace runtime. Without either, the runtime-dependent Windows tests are skipped. The Android build bundles its own runtime.
 
 For the native integration test, connect a test Android phone with debugging enabled. Use `flutter devices` to get its ID, then run `flutter test integration_test/offline_test.dart -d DEVICE_ID`. The test creates synthetic images, a two-page PDF and a separate ledger. The physical acceptance run uses the installed release APK with the laptop disconnected. See [the device checklist](docs/ACCEPTANCE.md#phone-verification).
 
@@ -40,8 +46,8 @@ For the native integration test, connect a test Android phone with debugging ena
 | UI | `lib/ui/` contains the Material 3 shell, Home chart, filters, setup, funding, receipt review and correction. The main tabs retain state. Wider layouts use an expandable preview or a side-by-side review. |
 | Import | `lib/scanner/scanner.dart` checks the file, looks up previous imports, and runs document processing in a background isolate. PDFx renders pages locally. Bundled ML Kit Latin text recognition supplies boxes. `preprocessing.dart` handles orientation, contrast, paper geometry, skew and a faded pass. |
 | Recognition | `features.dart`, `patterns.dart`, `layout.dart` and `hybrid.dart` implement spatial grouping, numbered tables, 96 row features, 48 candidate features, ONNX inference and calibration. Android uses Microsoft's ONNX Runtime 1.22.0 AAR via the Dart binding. |
-| Confirmation | `audit.dart` checks amounts and identifies uncertain fields. `lib/data/rules.dart` holds money, dates and purchase identity rules. `case_fold.dart` contains the Unicode 15 default case-fold mapping for matching the reference service. |
-| Persistence | `lib/data/ledger.dart` opens the bundled v1 migration with foreign keys, writes expenses and funding in transactions, rejects stale edits, and returns the saved result on a matching retry. The app keeps originals and previews in private storage. |
+| Confirmation | `audit.dart` checks amounts and identifies uncertain fields. `lib/data/allocations.dart` suggests categories from English and Malay keywords and calculates each share in sen. `lib/data/rules.dart` holds money, dates and purchase identity rules. `case_fold.dart` contains the Unicode 15 default case-fold mapping for matching the reference service. |
+| Persistence | `lib/data/ledger.dart` applies both bundled migrations with foreign keys, writes expenses and funding in transactions, rejects stale edits, and returns the saved result on a matching retry. The app keeps originals and previews in private storage. |
 | Recovery | `lib/data/backup.dart` is a maintenance API. Close the database, then call `LocalBackup.save` with the ledger file, receipts folder and a new ZIP path. Restore into a new directory with `LocalBackup.restore`. Keep these unencrypted archives private. See `test/backup_test.dart`. |
 
 The APK requires no laptop service, account, cloud storage or Python runtime. Uninstalling the app or clearing its data can remove the local ledger and receipt files. Android automatic backup is disabled.
@@ -62,5 +68,5 @@ These are host-rendered Flutter widgets at 390 dp with fictional entries. Phone 
 | --- | --- | --- |
 | ![Home](docs/previews/home.png) | ![Scan](docs/previews/scan.png) | ![Review](docs/previews/review.png) |
 
-[Manual entry](docs/previews/manual.png) · [Expenses](docs/previews/expenses.png) · [Funding](docs/previews/funding.png) · [Budget](docs/previews/budget.png)
+[Item category](docs/previews/item.png) · [Manual entry](docs/previews/manual.png) · [Expenses](docs/previews/expenses.png) · [Funding](docs/previews/funding.png) · [Budget](docs/previews/budget.png)
 

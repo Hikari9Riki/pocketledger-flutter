@@ -1,18 +1,18 @@
 # FYP1 verification · 22 December 2026
 
-PocketLedger 1.0.1+2 for Android, based on Design v5 at `3d02d92`. Windows host, Flutter 3.50.3, Dart 3.14.3. The [recorded sequential run](flutter-test.txt) passed all 50 tests. Static analysis found no issues.
+PocketLedger 1.0.2+3 for Android, based on Design v5 at `3d02d92`. Windows host, Flutter 3.50.3, Dart 3.14.3. The [recorded sequential run](flutter-test.txt) passed all 59 tests. Static analysis found no issues.
 
 **Physical acceptance is pending.** There was no connected phone. The local Android emulator did not reach an online state. No phone timing, phone screenshots or native integration results are claimed.
 
 ## Verified release artifact
 
-The local APK at `build/app/outputs/flutter-apk/app-release.apk` is 169,797,435 bytes. Android Build Tools 36.0.0 verified the v2 signature from the demo debug key. The application ID is `my.pocketledger.pocketledger_mobile`, minimum API 24, target API 36. The merged release manifest requests neither internet access nor network state. The archive includes the Latin recognition assets and OCR and ONNX libraries for arm64-v8a, armeabi-v7a and x86_64.
+The local APK at `build/app/outputs/flutter-apk/app-release.apk` is 169,929,016 bytes. Android Build Tools 36.0.0 verified the v2 signature from the demo debug key. The application ID is `my.pocketledger.pocketledger_mobile`, minimum API 24, target API 36. The merged release manifest requests neither internet access nor network state. The archive includes the Latin recognition assets and OCR and ONNX libraries for arm64-v8a, armeabi-v7a and x86_64.
 
 | File | SHA-256 |
 | --- | --- |
 | PP-OCRv6_det_small.onnx | `090f04abcd9d9a7498bc4ebf677e4cb9bdce1fe4197ddb7e529f1ef44e1ff94f` |
 | PP-OCRv6_rec_small.onnx | `6f327246b50388f3c176ae304bd95767ea6dc0c9ae92153ef8cbe210b3c14884` |
-| app-release.apk | `c50171c881798b4f1dcfc8d2ec7f931b9c42da80fe74b0d226cdf0bb7a63c5f7` |
+| app-release.apk | `17608a54f936bc232c4401ebe101881471546889c677511c8d5f1c4277938121` |
 | receipt_hybrid_v2.onnx | `73db48b9e0407ce3e99f5698abb87d532ca9f5dd77141f193e36713f9faadd90` |
 | calibration_v2.json | `6209f7c4116a4a3ff11fd442fea5eba11f366f1bdf0400d3941f5293222214aa` |
 | 001_initial.sql | `f104de0a3c92439002adf0ddaf1f1e0df5aeeacd9acb61d984b32b1dc0b9e30e` |
@@ -52,6 +52,9 @@ The [acceptance suite](../test/acceptance_test.dart) starts independent cases wi
 
 ## Additional coverage
 
+- [Category splits](../test/item_categories_test.dart) cover English and Malay suggestions, ambiguous names, manual choices in the [review screen](../test/interface_test.dart), missing prices, invalid categories, discounts, rounding ties, migration and restart. A RM31.80 purchase with RM1.80 tax contributed RM21.20 to Food and RM10.60 to Transport. Saving again or moving everything to Food left the available balance at RM918.20.
+- The scanner checks the variance of the grayscale Laplacian against the existing threshold of 60. This measures edge sharpness and does not estimate the probability that a price is right. A blurred test image prompted before recognition. Canceling, retaking and choosing another photo left no draft or scan folder. Continuing kept the warning and the original balance. PDFs skip the photo prompt.
+
 - [Offline recovery](../test/offline_ocr_test.dart) feeds generated JPG and PNG receipts through the packaged PP-OCR and hybrid models. The primary reader is simulated as throwing an exception or returning an empty result. Both yield the expected RM28.50 and date. A separate worker test verifies the background request for fallback assets, the saved draft, duplicate reimport and unchanged funds. If both readers fail, the original and previews remain available in Review with the total blank.
 - Both camera and gallery now distinguish selection failures from later processing failures. Test both again on the release APK, including denial and reselecting the same image. Review the item totals before confirming.
 - [Receipt pipeline](../test/widget_test.dart) uses a real ONNX runtime on Windows. Four [v2 fixtures](../test/reference.json) compare all 96 row and 48 candidate inputs within 0.000001 and check the resulting headers, summaries, confidence values and item fields. The JPG, PNG and PDF worker test simulates the native OCR and PDF channels.
@@ -66,5 +69,6 @@ The [acceptance suite](../test/acceptance_test.dart) starts independent cases wi
 2. Install the release APK. Record its SHA-256, the device, Android version, RAM and display width. Prepare local receipt files. Turn the laptop off, enable airplane mode, disable Wi-Fi and mobile data and cold-launch the app.
 3. Create a term and the amounts above. Capture a photo, import a JPG, a PNG and a two-page PDF, then check blur, rejection and camera-denial recovery. Inspect the original, zoom, change pages, edit a draft, switch apps, resume and confirm. Check the F5 amounts.
 4. Repeat the upload, enter a manual lunch, correct a saved expense, receive part of the aid and inspect spending, dated weeks and category limits. Check filters, reduced motion, large text, screen-reader labels, resizing and rotation. Leave another draft open. Force-stop, reopen and verify the ledger, draft, originals and previews. Check rollover in a separate term.
-5. Record actual outcomes, screen captures and failures. Measure warm scan p50 and p95, memory delta from baseline and frame timing on the device. The targets are 3.5 s, 6.0 s, 350 MB and 60 fps. A single RSS sample cannot establish a memory delta or a percentile.
+5. Test an update with existing purchases. Try a blurry camera photo and a blurry gallery image. Retake one and continue with the other. Check a mixed receipt, change a suggested category and verify the category shares, donut, budget and cash balance. Open a filtered share and edit the whole purchase.
+6. Record actual outcomes, screen captures and failures. Measure warm scan p50 and p95, memory delta from baseline and frame timing on the device. The targets are 3.5 s, 6.0 s, 350 MB and 60 fps. A single RSS sample cannot establish a memory delta or a percentile.
 

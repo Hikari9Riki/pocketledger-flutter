@@ -38,6 +38,58 @@ void main() {
   final messenger =
       TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
   const channel = MethodChannel('google_mlkit_text_recognizer');
+  test(
+    'F4 blurred photo waits before reading, retries cleanly and allows review',
+    () async {
+      final f = Fixture();
+      await f.seed();
+      addTearDown(f.close);
+      const paths = MethodChannel('plugins.flutter.io/path_provider');
+      messenger.setMockMethodCallHandler(paths, (call) async => f.dir.path);
+      var reads = 0;
+      messenger.setMockMethodCallHandler(channel, (call) async {
+        if (call.method == 'vision#startTextRecognizer') reads++;
+        throw PlatformException(code: 'TextRecognizerError');
+      });
+      final blurry = im.gaussianBlur(im.Image.from(page), radius: 12);
+      final file = await File(
+        '${f.dir.path}/blur.png',
+      ).writeAsBytes(im.encodePng(blurry));
+      for (final choice in [
+        PhotoChoice.retake,
+        PhotoChoice.gallery,
+        PhotoChoice.cancel,
+      ]) {
+        await expectLater(
+          scanFile(
+            f.ledger,
+            f.term,
+            file.path,
+            (_) {},
+            onBlur: () async => choice,
+          ),
+          throwsA(
+            isA<ScanInterrupted>().having((e) => e.choice, 'choice', choice),
+          ),
+        );
+        expect(reads, 0);
+        expect((await f.read()).drafts, isEmpty);
+        expect(Directory('${f.dir.path}/receipts').listSync(), isEmpty);
+      }
+      final doc = await scanFile(
+        f.ledger,
+        f.term,
+        file.path,
+        (_) {},
+        onBlur: () async => PhotoChoice.review,
+      );
+      final draft = jsonDecode(doc['draft_json']);
+      expect(draft['audit']['flags'], contains('blur'));
+      expect(draft['audit']['field_warnings']['general'], contains('blurry'));
+      expect((await f.read()).available, 95000);
+    },
+    skip: hasRuntime ? false : 'Set ORT_DLL to ONNX Runtime 1.22+',
+  );
   for (final jpeg in [true, false]) {
     test(
       'F1 ${jpeg ? 'camera JPG' : 'gallery PNG'} survives a failed reader and teardown',
@@ -98,7 +150,13 @@ void main() {
         '${f.dir.path}/purchase.jpg',
       ).writeAsBytes(im.encodeJpg(page));
       final stages = <String>[];
-      final first = await scanFile(f.ledger, f.term, file.path, stages.add);
+      final first = await scanFile(
+        f.ledger,
+        f.term,
+        file.path,
+        stages.add,
+        onBlur: () async => PhotoChoice.cancel,
+      );
       final draft = jsonDecode(first['draft_json']);
       expect(draft['extractor_meta']['fallback_used'], true);
       expect(draft['summary']['total_sen'], 2850);

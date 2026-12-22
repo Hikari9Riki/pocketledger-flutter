@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import 'package:path/path.dart' as p;
 import 'package:sqflite/sqflite.dart';
 import '../scanner/audit.dart';
+import 'allocations.dart';
 import 'rules.dart';
 
 const sources = [
@@ -57,16 +58,30 @@ class Budget {
       opening +
       funding.where((f) => f['status'] == 'received').sum('amount_sen') -
       expenses.sum('total_sen');
-  Iterable<Json> toDate([int? category]) => expenses.where(
-    (t) =>
-        asOf.compareTo(t['transaction_date']) >= 0 &&
-        (category == null || t['category_id'] == category),
-  );
-  Iterable<Json> filter({int? w, int? category}) => expenses.where(
-    (t) =>
-        (w == null || week(start, t['transaction_date']) == w) &&
-        (category == null || t['category_id'] == category),
-  );
+  Iterable<Json> toDate([int? category]) => filter(
+    category: category,
+  ).where((t) => asOf.compareTo(t['transaction_date']) >= 0);
+  Iterable<Json> filter({int? w, int? category}) sync* {
+    for (final t in expenses) {
+      if (w != null && week(start, t['transaction_date']) != w) continue;
+      if (category == null) {
+        yield t;
+        continue;
+      }
+      for (final part in t['allocations'] as Rows) {
+        if (part['category_id'] == category) {
+          yield {
+            ...t,
+            'category_id': category,
+            'category_name': part['category_name'],
+            'total_sen': part['amount_sen'],
+            'purchase': t,
+          };
+        }
+      }
+    }
+  }
+
   int planFor(int w) =>
       categories.fold(0, (sum, c) => sum + allocation(c['planned_sen'], w));
   String range(int w) =>
@@ -77,21 +92,26 @@ class Ledger {
   final Database db;
   Ledger(this.db);
   static Future<Ledger> open({DatabaseFactory? factory, String? path}) async {
-    final sql = await rootBundle.loadString('assets/db/001_initial.sql');
+    final migrations = await Future.wait([
+      rootBundle.loadString('assets/db/001_initial.sql'),
+      rootBundle.loadString('assets/db/002_expense_allocations.sql'),
+    ]);
+    Future<void> migrate(Database db, int old, int next) async {
+      for (final sql in migrations.sublist(old, next)) {
+        for (final query
+            in sql.split(';').map((s) => s.trim()).where((s) => s.isNotEmpty)) {
+          await db.execute(query);
+        }
+      }
+    }
+
     final database = await (factory ?? databaseFactory).openDatabase(
       path ?? p.join(await getDatabasesPath(), 'ledger.db'),
       options: OpenDatabaseOptions(
-        version: 1,
+        version: migrations.length,
         onConfigure: (db) => db.execute('PRAGMA foreign_keys = ON'),
-        onCreate: (db, _) async {
-          for (final query
-              in sql
-                  .split(';')
-                  .map((s) => s.trim())
-                  .where((s) => s.isNotEmpty)) {
-            await db.execute(query);
-          }
-        },
+        onCreate: (db, version) => migrate(db, 0, version),
+        onUpgrade: migrate,
       ),
     );
     return Ledger(database);
@@ -121,6 +141,40 @@ class Ledger {
 
   Future<Budget> budget(int id, {String? asOf}) =>
       db.transaction((tx) => _budget(tx, id, asOf));
+
+  Future<Rows> _withCategories(
+    DatabaseExecutor tx,
+    Rows purchases,
+    int term, {
+    int? only,
+  }) async {
+    final parts = await tx.rawQuery(
+      'SELECT a.transaction_id,a.category_id,a.amount_sen,c.category_name '
+      'FROM expense_allocation a JOIN budget_category c USING(category_id) '
+      'WHERE a.semester_id=? ${only == null ? "" : "AND a.transaction_id=?"} '
+      'ORDER BY a.amount_sen DESC,a.category_id',
+      [term, ?only],
+    );
+    final byId = <int, Rows>{};
+    for (final part in parts) {
+      (byId[part['transaction_id'] as int] ??= <Json>[]).add(part);
+    }
+    return [
+      for (final t in purchases)
+        {
+          ...t,
+          'allocations': byId[t['transaction_id']]!,
+          'category_name': byId[t['transaction_id']]!
+              .map((p) => p['category_name'])
+              .join(' + '),
+        },
+    ];
+  }
+
+  Future<Json> purchaseDetails(int id) => db.transaction((tx) async {
+    final t = await _one(tx, expenseTable, 'transaction_id', id);
+    return (await _withCategories(tx, [t], t['semester_id'], only: id)).single;
+  });
   Future<Budget> _budget(DatabaseExecutor tx, int id, [String? asOf]) async {
     final term = await _one(tx, 'semester', 'semester_id', id);
     String ref = today();
@@ -140,7 +194,7 @@ class Ledger {
       orderBy: 'category_id',
     );
     final expenses = await tx.rawQuery(
-      'SELECT t.*,c.category_name FROM expense_transaction t JOIN budget_category c USING(category_id) WHERE t.semester_id=? ORDER BY transaction_date DESC, transaction_id DESC',
+      'SELECT * FROM expense_transaction WHERE semester_id=? ORDER BY transaction_date DESC, transaction_id DESC',
       [id],
     );
     final aid = await tx.query(
@@ -157,7 +211,7 @@ class Ledger {
     return Budget(
       term,
       cats,
-      expenses,
+      await _withCategories(tx, expenses, id),
       aid,
       drafts
           .where(
@@ -319,7 +373,7 @@ class Ledger {
     }
     for (final cid in ids) {
       if ((await tx.query(
-        expenseTable,
+        'expense_allocation',
         where: 'category_id=?',
         whereArgs: [cid],
         limit: 1,
@@ -556,6 +610,8 @@ class Ledger {
       );
       final why = matches.isEmpty ? null : optional(reason);
       final unique = identity(matches, hash, inv, ref, clock, why);
+      var allocations = {category: value};
+      var primary = category;
       if (rid != null) {
         final r = await _one(tx, receiptTable, 'receipt_id', rid);
         if (old == null &&
@@ -583,6 +639,26 @@ class Ledger {
           'total_sen': value,
         };
         checked['items'] ??= [];
+        final lines = (checked['items'] as List).cast<Json>();
+        final allowed = (await tx.query(
+          categoryTable,
+          columns: ['category_id'],
+          where: 'semester_id=?',
+          whereArgs: [term],
+        )).map((c) => c['category_id']).toSet();
+        for (final item in lines) {
+          // Legacy reviews predate per-item choices. An explicit blank
+          // selection on a new item must still be resolved by the user.
+          item.putIfAbsent('category_id', () => category);
+          if (!allowed.contains(item['category_id'])) {
+            throw const Problem(
+              'Choose a category from this semester for each item.',
+              'Items',
+            );
+          }
+        }
+        allocations = allocateReceipt(lines, value, category);
+        primary = allocations.keys.first;
         final check = audit(checked);
         if (!check['math_passed'] &&
             checked['total_only_confirmed'] != true &&
@@ -596,7 +672,7 @@ class Ledger {
         checked.addAll({
           'audit': check,
           'status': 'confirmed',
-          'category_id': category,
+          'category_id': primary,
           'memo': optional(note),
         });
         await tx.update(
@@ -612,7 +688,7 @@ class Ledger {
       }
       final fields = {
         'semester_id': term,
-        'category_id': category,
+        'category_id': primary,
         'merchant_name': name,
         'transaction_date': day,
         'transaction_time': clock,
@@ -626,20 +702,39 @@ class Ledger {
         'duplicate_resolution_reason': why,
         'memo': optional(note),
       };
+      final int transactionId;
       if (edit == null) {
-        return tx.insert(expenseTable, {...fields, 'request_id': key});
-      }
-      await tx.update(
-        expenseTable,
-        {
+        transactionId = await tx.insert(expenseTable, {
           ...fields,
-          'revision': revision! + 1,
-          'updated_at': DateTime.now().toUtc().toIso8601String(),
-        },
-        where: 'transaction_id=?',
-        whereArgs: [edit],
-      );
-      return edit;
+          'request_id': key,
+        });
+      } else {
+        transactionId = edit;
+        await tx.update(
+          expenseTable,
+          {
+            ...fields,
+            'revision': revision! + 1,
+            'updated_at': DateTime.now().toUtc().toIso8601String(),
+          },
+          where: 'transaction_id=?',
+          whereArgs: [edit],
+        );
+        await tx.delete(
+          'expense_allocation',
+          where: 'transaction_id=?',
+          whereArgs: [edit],
+        );
+      }
+      for (final part in allocations.entries) {
+        await tx.insert('expense_allocation', {
+          'semester_id': term,
+          'transaction_id': transactionId,
+          'category_id': part.key,
+          'amount_sen': part.value,
+        });
+      }
+      return transactionId;
     },
   );
 }

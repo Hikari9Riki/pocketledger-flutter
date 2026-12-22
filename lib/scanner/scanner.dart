@@ -36,12 +36,22 @@ Future<(Uint8List, String, String)> inspectFile(String path) async {
   return (bytes, mediaType(bytes), sha256.convert(bytes).toString());
 }
 
+enum PhotoChoice { retake, gallery, review, cancel }
+
+class ScanInterrupted implements Exception {
+  final PhotoChoice choice;
+  const ScanInterrupted(this.choice);
+}
+
+typedef BlurPrompt = Future<PhotoChoice> Function();
+
 Future<Json> scanFile(
   Ledger ledger,
   int term,
   String path,
-  void Function(String) progress,
-) async {
+  void Function(String) progress, {
+  BlurPrompt? onBlur,
+}) async {
   progress('Checking file');
   final (bytes, type, hash) = await Isolate.run(() => inspectFile(path));
   final previous = await ledger.byHash(hash);
@@ -68,6 +78,8 @@ Future<Json> scanFile(
       model,
       calibration,
       progress,
+      onBlur,
+      stopwatch,
     );
     result.$1['extractor_meta']['scan_ms'] = stopwatch.elapsedMilliseconds;
     final saved = await ledger.register(
@@ -97,11 +109,24 @@ Future<(Json, Json)> _process(
   Uint8List model,
   String calibration,
   void Function(String) progress,
+  BlurPrompt? onBlur,
+  Stopwatch stopwatch,
 ) async {
   final requests = ReceivePort();
   final channel = requests.sendPort;
   final recognizer = TextRecognizer();
   requests.listen((request) async {
+    if (request is SendPort) {
+      stopwatch.stop();
+      try {
+        request.send(await onBlur?.call() ?? PhotoChoice.review);
+      } catch (_) {
+        request.send(PhotoChoice.cancel);
+      } finally {
+        stopwatch.start();
+      }
+      return;
+    }
     final (reply, input, page) = request as (SendPort, InputImage?, int);
     try {
       if (input == null) {
@@ -162,6 +187,16 @@ Future<(Json, Json)> _runWorker(
     type,
     model,
     jsonDecode(calibration),
+    onBlur: () async {
+      // The student can take as long as needed to choose a better photo.
+      final reply = ReceivePort();
+      try {
+        channel.send(reply.sendPort);
+        return await reply.first as PhotoChoice;
+      } finally {
+        reply.close();
+      }
+    },
     loadReader: () => request<ReaderModels>(null, 0),
     recognize: (input, page) => request<Rows>(input, page),
   );
@@ -245,6 +280,7 @@ Future<(Json, Json)> readDocument(
   String type,
   Uint8List model,
   Json calibration, {
+  BlurPrompt? onBlur,
   Future<ReaderModels> Function() loadReader = loadReaderModels,
   Future<Rows> Function(InputImage, int)? recognize,
 }) async {
@@ -298,6 +334,10 @@ Future<(Json, Json)> readDocument(
       ).writeAsBytes(im.encodePng(preview, level: 2));
       final gray = preview.convert(numChannels: 1, format: im.Format.uint8);
       final score = sharpness(gray);
+      if (doc == null && looksBlurry(score) && onBlur != null) {
+        final choice = await onBlur();
+        if (choice != PhotoChoice.review) throw ScanInterrupted(choice);
+      }
       blur = min(blur, score);
       final cropped = rectify(gray);
       final page = scaled(
