@@ -1,0 +1,6 @@
+*.dart text eol=lf
+*.png binary
+*.onnx binary
+assets/db/* -text
+assets/models/* -text
+docs/reference-desktop/* -text

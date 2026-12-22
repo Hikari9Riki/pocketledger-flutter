@@ -1,0 +1,580 @@
+{
+  "schema_version": "2.0",
+  "dataset_hygiene": {
+    "dataset": "amohseni/receipt_VLM_information_extraction",
+    "seed": 42,
+    "val_ratio": 0.1,
+    "phash_threshold": 6,
+    "raw_counts": {
+      "train": 870,
+      "test": 97
+    },
+    "valid_counts": {
+      "train": 862,
+      "test": 96
+    },
+    "quarantined_count": 9,
+    "quarantine_reasons": {
+      "Missing keys: ['address']": 1,
+      "bad_date": 4,
+      "bad_total": 4
+    },
+    "splits": {
+      "train_ft": 773,
+      "val_ft": 89,
+      "hf_test": 96,
+      "hf_test_dedup": 62,
+      "train_merchant_stems": 240,
+      "val_merchant_stems": 36
+    },
+    "leakage_audit": {
+      "within_train_sha256_duplicates": 12,
+      "train_vs_test_sha256_overlaps": 3,
+      "train_vs_test_phash_overlaps": 33,
+      "train_vs_test_purchase_key_overlaps": 4,
+      "leaked_test_rows_total": 34,
+      "campus_ood_sha256_overlaps": 0,
+      "campus_ood_phash_overlaps": 1
+    }
+  },
+  "model": {
+    "onnx_path": "models/receipt_hybrid_v2.onnx",
+    "calibration_path": "models/calibration_v2.json",
+    "model_version": "hybrid-v2.0-amohseni",
+    "selected_seed": 2026,
+    "onnx_size_kb": 103.7,
+    "onnx_parity_max_diff": 3.8e-06,
+    "row_temperature": 2.2,
+    "cand_temperature": 2.75,
+    "cand_threshold": 0.725,
+    "val_metrics": {
+      "fields": {
+        "company_name": {
+          "tp": 37,
+          "fp": 43,
+          "fn": 52,
+          "tn": 0,
+          "precision": 0.4625,
+          "recall": 0.4157,
+          "f1": 0.4379,
+          "accuracy": 0.2803,
+          "exact_match_acc": 0.3483,
+          "legible_count": 89
+        },
+        "date": {
+          "tp": 85,
+          "fp": 2,
+          "fn": 4,
+          "tn": 0,
+          "precision": 0.977,
+          "recall": 0.9551,
+          "f1": 0.9659,
+          "accuracy": 0.9341,
+          "exact_match_acc": 0.9551,
+          "legible_count": 89
+        },
+        "total_sen": {
+          "tp": 80,
+          "fp": 9,
+          "fn": 9,
+          "tn": 0,
+          "precision": 0.8989,
+          "recall": 0.8989,
+          "f1": 0.8989,
+          "accuracy": 0.8163,
+          "exact_match_acc": 0.8989,
+          "legible_count": 89
+        }
+      },
+      "ledger_macro_f1": 0.7676,
+      "ledger_micro_f1": 0.7725,
+      "total_ece": 0.0888
+    }
+  },
+  "environment": {
+    "platform": "Windows-11-10.0.26200-SP0",
+    "python": "3.12.10",
+    "cpu_count": 16
+  },
+  "peak_rss_mb": 476.3,
+  "end_to_end_latency_m2": {
+    "n_samples": 10,
+    "p50_ms": 4306.1,
+    "p95_ms": 9043.0,
+    "p50_s": 4.31,
+    "p95_s": 9.04
+  },
+  "campus_duplicates": {
+    "tp": 1,
+    "fp": 0,
+    "fn": 0
+  },
+  "results": {
+    "M0_rapidocr_rules": {
+      "hf_test": {
+        "n": 96,
+        "fields": {
+          "company_name": {
+            "tp": 72,
+            "fp": 23,
+            "fn": 24,
+            "tn": 0,
+            "precision": 0.7579,
+            "recall": 0.75,
+            "f1": 0.7539,
+            "accuracy": 0.605,
+            "exact_match_acc": 0.5833,
+            "legible_count": 96
+          },
+          "date": {
+            "tp": 80,
+            "fp": 6,
+            "fn": 16,
+            "tn": 0,
+            "precision": 0.9302,
+            "recall": 0.8333,
+            "f1": 0.8791,
+            "accuracy": 0.7843,
+            "exact_match_acc": 0.8333,
+            "legible_count": 96
+          },
+          "address": {
+            "tp": 57,
+            "fp": 27,
+            "fn": 39,
+            "tn": 0,
+            "precision": 0.6786,
+            "recall": 0.5938,
+            "f1": 0.6333,
+            "accuracy": 0.4634,
+            "exact_match_acc": 0.0,
+            "legible_count": 96
+          },
+          "total_sen": {
+            "tp": 51,
+            "fp": 17,
+            "fn": 45,
+            "tn": 0,
+            "precision": 0.75,
+            "recall": 0.5312,
+            "f1": 0.622,
+            "accuracy": 0.4513,
+            "exact_match_acc": 0.5312,
+            "legible_count": 96
+          }
+        },
+        "ledger_macro_f1": 0.7517,
+        "ledger_micro_f1": 0.7561,
+        "all4_macro_f1": 0.7221,
+        "all4_micro_f1": 0.7252,
+        "ledger_joint_acc": 0.2708,
+        "all4_joint_acc": 0.1562,
+        "company_anls": 0.8494,
+        "company_cer": 0.1472,
+        "address_anls": 0.7197,
+        "address_cer": 0.3196,
+        "total_mae_sen": 1414.4,
+        "total_ece": 0.0213,
+        "math_pass_count": 4,
+        "math_pass_rate": 0.0417,
+        "parser_infer_p50_ms": 1.05,
+        "parser_infer_p95_ms": 1.73
+      },
+      "hf_test_dedup": {
+        "n": 62,
+        "fields": {
+          "company_name": {
+            "tp": 43,
+            "fp": 18,
+            "fn": 19,
+            "tn": 0,
+            "precision": 0.7049,
+            "recall": 0.6935,
+            "f1": 0.6992,
+            "accuracy": 0.5375,
+            "exact_match_acc": 0.5323,
+            "legible_count": 62
+          },
+          "date": {
+            "tp": 49,
+            "fp": 5,
+            "fn": 13,
+            "tn": 0,
+            "precision": 0.9074,
+            "recall": 0.7903,
+            "f1": 0.8448,
+            "accuracy": 0.7313,
+            "exact_match_acc": 0.7903,
+            "legible_count": 62
+          },
+          "address": {
+            "tp": 41,
+            "fp": 18,
+            "fn": 21,
+            "tn": 0,
+            "precision": 0.6949,
+            "recall": 0.6613,
+            "f1": 0.6777,
+            "accuracy": 0.5125,
+            "exact_match_acc": 0.0,
+            "legible_count": 62
+          },
+          "total_sen": {
+            "tp": 38,
+            "fp": 7,
+            "fn": 24,
+            "tn": 0,
+            "precision": 0.8444,
+            "recall": 0.6129,
+            "f1": 0.7103,
+            "accuracy": 0.5507,
+            "exact_match_acc": 0.6129,
+            "legible_count": 62
+          }
+        },
+        "ledger_macro_f1": 0.7514,
+        "ledger_micro_f1": 0.7514,
+        "all4_macro_f1": 0.733,
+        "all4_micro_f1": 0.7323,
+        "ledger_joint_acc": 0.2903,
+        "all4_joint_acc": 0.2097,
+        "company_anls": 0.8093,
+        "company_cer": 0.182,
+        "address_anls": 0.7752,
+        "address_cer": 0.2678,
+        "total_mae_sen": 424.2,
+        "total_ece": 0.0903,
+        "math_pass_count": 1,
+        "math_pass_rate": 0.0161,
+        "parser_infer_p50_ms": 1.02,
+        "parser_infer_p95_ms": 1.74
+      },
+      "campus_ood": {
+        "n": 19,
+        "fields": {
+          "company_name": {
+            "tp": 14,
+            "fp": 5,
+            "fn": 5,
+            "tn": 0,
+            "precision": 0.7368,
+            "recall": 0.7368,
+            "f1": 0.7368,
+            "accuracy": 0.5833,
+            "exact_match_acc": 0.4737,
+            "legible_count": 19
+          },
+          "date": {
+            "tp": 18,
+            "fp": 0,
+            "fn": 1,
+            "tn": 0,
+            "precision": 1.0,
+            "recall": 0.9474,
+            "f1": 0.973,
+            "accuracy": 0.9474,
+            "exact_match_acc": 0.9474,
+            "legible_count": 19
+          },
+          "total_sen": {
+            "tp": 14,
+            "fp": 3,
+            "fn": 5,
+            "tn": 0,
+            "precision": 0.8235,
+            "recall": 0.7368,
+            "f1": 0.7778,
+            "accuracy": 0.6364,
+            "exact_match_acc": 0.7368,
+            "legible_count": 19
+          }
+        },
+        "ledger_macro_f1": 0.8292,
+        "ledger_micro_f1": 0.8288,
+        "all4_macro_f1": null,
+        "all4_micro_f1": null,
+        "ledger_joint_acc": 0.4737,
+        "all4_joint_acc": null,
+        "company_anls": 0.8665,
+        "company_cer": 0.1318,
+        "address_anls": null,
+        "address_cer": null,
+        "total_mae_sen": 329.1,
+        "total_ece": 0.0926,
+        "math_pass_count": 11,
+        "math_pass_rate": 0.5789,
+        "items_sim80": {
+          "tp": 57,
+          "pred": 80,
+          "gt": 82,
+          "precision": 0.7125,
+          "recall": 0.6951,
+          "f1": 0.7037
+        },
+        "items_sim50": {
+          "tp": 68,
+          "pred": 80,
+          "gt": 82,
+          "precision": 0.85,
+          "recall": 0.8293,
+          "f1": 0.8395
+        },
+        "parser_infer_p50_ms": 0.98,
+        "parser_infer_p95_ms": 1.59
+      }
+    },
+    "M2_hybrid_onnx": {
+      "hf_test": {
+        "n": 96,
+        "fields": {
+          "company_name": {
+            "tp": 74,
+            "fp": 22,
+            "fn": 22,
+            "tn": 0,
+            "precision": 0.7708,
+            "recall": 0.7708,
+            "f1": 0.7708,
+            "accuracy": 0.6271,
+            "exact_match_acc": 0.6042,
+            "legible_count": 96
+          },
+          "date": {
+            "tp": 85,
+            "fp": 2,
+            "fn": 11,
+            "tn": 0,
+            "precision": 0.977,
+            "recall": 0.8854,
+            "f1": 0.929,
+            "accuracy": 0.8673,
+            "exact_match_acc": 0.8854,
+            "legible_count": 96
+          },
+          "address": {
+            "tp": 82,
+            "fp": 14,
+            "fn": 14,
+            "tn": 0,
+            "precision": 0.8542,
+            "recall": 0.8542,
+            "f1": 0.8542,
+            "accuracy": 0.7455,
+            "exact_match_acc": 0.0,
+            "legible_count": 96
+          },
+          "total_sen": {
+            "tp": 86,
+            "fp": 8,
+            "fn": 10,
+            "tn": 0,
+            "precision": 0.9149,
+            "recall": 0.8958,
+            "f1": 0.9053,
+            "accuracy": 0.8269,
+            "exact_match_acc": 0.8958,
+            "legible_count": 96
+          }
+        },
+        "ledger_macro_f1": 0.8684,
+        "ledger_micro_f1": 0.8673,
+        "all4_macro_f1": 0.8648,
+        "all4_micro_f1": 0.8639,
+        "ledger_joint_acc": 0.5938,
+        "all4_joint_acc": 0.5,
+        "company_anls": 0.8731,
+        "company_cer": 0.1308,
+        "address_anls": 0.8774,
+        "address_cer": 0.0941,
+        "total_mae_sen": 3024.5,
+        "total_ece": 0.0809,
+        "math_pass_count": 4,
+        "math_pass_rate": 0.0417,
+        "parser_infer_p50_ms": 5.42,
+        "parser_infer_p95_ms": 8.38
+      },
+      "hf_test_dedup": {
+        "n": 62,
+        "fields": {
+          "company_name": {
+            "tp": 45,
+            "fp": 17,
+            "fn": 17,
+            "tn": 0,
+            "precision": 0.7258,
+            "recall": 0.7258,
+            "f1": 0.7258,
+            "accuracy": 0.5696,
+            "exact_match_acc": 0.5645,
+            "legible_count": 62
+          },
+          "date": {
+            "tp": 53,
+            "fp": 2,
+            "fn": 9,
+            "tn": 0,
+            "precision": 0.9636,
+            "recall": 0.8548,
+            "f1": 0.906,
+            "accuracy": 0.8281,
+            "exact_match_acc": 0.8548,
+            "legible_count": 62
+          },
+          "address": {
+            "tp": 54,
+            "fp": 8,
+            "fn": 8,
+            "tn": 0,
+            "precision": 0.871,
+            "recall": 0.871,
+            "f1": 0.871,
+            "accuracy": 0.7714,
+            "exact_match_acc": 0.0,
+            "legible_count": 62
+          },
+          "total_sen": {
+            "tp": 56,
+            "fp": 5,
+            "fn": 6,
+            "tn": 0,
+            "precision": 0.918,
+            "recall": 0.9032,
+            "f1": 0.9106,
+            "accuracy": 0.8358,
+            "exact_match_acc": 0.9032,
+            "legible_count": 62
+          }
+        },
+        "ledger_macro_f1": 0.8475,
+        "ledger_micro_f1": 0.8462,
+        "all4_macro_f1": 0.8534,
+        "all4_micro_f1": 0.8525,
+        "ledger_joint_acc": 0.5323,
+        "all4_joint_acc": 0.4677,
+        "company_anls": 0.846,
+        "company_cer": 0.1569,
+        "address_anls": 0.8919,
+        "address_cer": 0.085,
+        "total_mae_sen": 4472.4,
+        "total_ece": 0.0727,
+        "math_pass_count": 1,
+        "math_pass_rate": 0.0161,
+        "parser_infer_p50_ms": 5.46,
+        "parser_infer_p95_ms": 8.21
+      },
+      "campus_ood": {
+        "n": 19,
+        "fields": {
+          "company_name": {
+            "tp": 13,
+            "fp": 6,
+            "fn": 6,
+            "tn": 0,
+            "precision": 0.6842,
+            "recall": 0.6842,
+            "f1": 0.6842,
+            "accuracy": 0.52,
+            "exact_match_acc": 0.4737,
+            "legible_count": 19
+          },
+          "date": {
+            "tp": 19,
+            "fp": 0,
+            "fn": 0,
+            "tn": 0,
+            "precision": 1.0,
+            "recall": 1.0,
+            "f1": 1.0,
+            "accuracy": 1.0,
+            "exact_match_acc": 1.0,
+            "legible_count": 19
+          },
+          "total_sen": {
+            "tp": 16,
+            "fp": 3,
+            "fn": 3,
+            "tn": 0,
+            "precision": 0.8421,
+            "recall": 0.8421,
+            "f1": 0.8421,
+            "accuracy": 0.7273,
+            "exact_match_acc": 0.8421,
+            "legible_count": 19
+          }
+        },
+        "ledger_macro_f1": 0.8421,
+        "ledger_micro_f1": 0.8421,
+        "all4_macro_f1": null,
+        "all4_micro_f1": null,
+        "ledger_joint_acc": 0.5263,
+        "all4_joint_acc": null,
+        "company_anls": 0.815,
+        "company_cer": 0.1617,
+        "address_anls": null,
+        "address_cer": null,
+        "total_mae_sen": 294.4,
+        "total_ece": 0.2878,
+        "math_pass_count": 12,
+        "math_pass_rate": 0.6316,
+        "items_sim80": {
+          "tp": 58,
+          "pred": 80,
+          "gt": 82,
+          "precision": 0.725,
+          "recall": 0.7073,
+          "f1": 0.716
+        },
+        "items_sim50": {
+          "tp": 68,
+          "pred": 80,
+          "gt": 82,
+          "precision": 0.85,
+          "recall": 0.8293,
+          "f1": 0.8395
+        },
+        "parser_infer_p50_ms": 11.94,
+        "parser_infer_p95_ms": 31.93
+      }
+    }
+  },
+  "promotion_gates": {
+    "all_passed": true,
+    "checks": [
+      {
+        "name": "hf_test Ledger-Critical Macro-F1 improves over M0",
+        "passed": true,
+        "detail": "M2=0.8684 vs M0=0.7517"
+      },
+      {
+        "name": "hf_test total_sen 0-sen F1 improves or matches M0",
+        "passed": true,
+        "detail": "M2=0.9053 vs M0=0.6220"
+      },
+      {
+        "name": "Offline warm CPU latency p50 <= 5.0s",
+        "passed": true,
+        "detail": "p50=4.31s, p95=9.04s"
+      },
+      {
+        "name": "Peak process RSS <= 1024 MB",
+        "passed": true,
+        "detail": "476.3 MB"
+      },
+      {
+        "name": "Quantized/exported ONNX artifact <= 300 MB",
+        "passed": true,
+        "detail": "103.7 KB"
+      },
+      {
+        "name": "campus_ood Ledger-Critical Macro-F1 >= M0",
+        "passed": true,
+        "detail": "M2=0.8421 vs M0=0.8292"
+      },
+      {
+        "name": "campus_ood items[] F1 non-regression (>= M0)",
+        "passed": true,
+        "detail": "M2=0.7160 vs M0=0.7037"
+      }
+    ]
+  }
+}

@@ -1,0 +1,41 @@
+name: pocketledger_mobile
+description: Offline semester spending and receipt review
+publish_to: none
+version: 1.0.0+1
+environment:
+  sdk: ^3.10.0
+dependencies:
+  flutter:
+    sdk: flutter
+  cupertino_icons: ^1.0.8
+  material_ui: ^1.5.0
+  sqflite: ^2.4.2
+  path_provider: ^2.1.5
+  path: ^1.9.1
+  archive: ^4.0.0
+  crypto: ^3.0.6
+  hashlib: ^2.0.0
+  unorm_dart: ^0.3.1
+  intl: ^0.20.2
+  image_picker: ^1.2.0
+  file_picker: ^10.3.0
+  image: ^4.5.4
+  google_mlkit_text_recognition: ^0.15.0
+  pdfx: ^2.9.2
+  onnxruntime: ^1.4.1
+  go_router: ^17.0.0
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  integration_test:
+    sdk: flutter
+  flutter_lints: ^6.0.0
+  sqflite_common_ffi: ^2.3.6
+  pdf: ^3.11.3
+flutter:
+  uses-material-design: true
+  assets:
+    - assets/models/
+    - assets/db/
+
+
