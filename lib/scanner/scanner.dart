@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:isolate';
@@ -14,6 +15,7 @@ import '../data/rules.dart';
 import 'audit.dart';
 import 'hybrid.dart';
 import 'layout.dart';
+import 'offline_ocr.dart';
 import 'preprocessing.dart';
 
 Future<Directory> receiptDir(String folder) async {
@@ -58,10 +60,15 @@ Future<Json> scanFile(
     final root = dir.path;
     progress('Reading receipt');
     final stopwatch = Stopwatch()..start();
-    final result = await Isolate.run(() {
-      BackgroundIsolateBinaryMessenger.ensureInitialized(token);
-      return readDocument(root, bytes, type, model, jsonDecode(calibration));
-    });
+    final result = await _process(
+      token,
+      root,
+      bytes,
+      type,
+      model,
+      calibration,
+      progress,
+    );
     result.$1['extractor_meta']['scan_ms'] = stopwatch.elapsedMilliseconds;
     final saved = await ledger.register(
       term,
@@ -80,12 +87,115 @@ Future<Json> scanFile(
   }
 }
 
+// Asset loading belongs to the root isolate. Request the second reader only
+// when needed, so ordinary scans never have to load its weights.
+Future<(Json, Json)> _process(
+  RootIsolateToken token,
+  String root,
+  Uint8List bytes,
+  String type,
+  Uint8List model,
+  String calibration,
+  void Function(String) progress,
+) async {
+  final requests = ReceivePort();
+  final channel = requests.sendPort;
+  final recognizer = TextRecognizer();
+  requests.listen((request) async {
+    final (reply, input, page) = request as (SendPort, InputImage?, int);
+    try {
+      if (input == null) {
+        progress('Taking a closer look');
+        reply.send(await loadReaderModels());
+      } else {
+        reply.send(await _recognize(recognizer, input, page));
+      }
+    } catch (_) {
+      reply.send(null);
+    }
+  });
+  try {
+    return await _runWorker(
+      token,
+      root,
+      bytes,
+      type,
+      model,
+      calibration,
+      channel,
+    );
+  } finally {
+    requests.close();
+    await _closeReader(recognizer);
+  }
+}
+
+// Keep the UI callback, which captures a State and a database, outside the
+// closure sent to the worker.
+Future<(Json, Json)> _runWorker(
+  RootIsolateToken token,
+  String root,
+  Uint8List bytes,
+  String type,
+  Uint8List model,
+  String calibration,
+  SendPort channel,
+) => Isolate.run(() {
+  if (type == 'application/pdf') {
+    BackgroundIsolateBinaryMessenger.ensureInitialized(token);
+  }
+  Future<T> request<T>(InputImage? input, int page) async {
+    final reply = ReceivePort();
+    try {
+      channel.send((reply.sendPort, input, page));
+      final result = await reply.first.timeout(const Duration(seconds: 12));
+      if (result == null) throw const Problem('Reader unavailable.');
+      return result as T;
+    } finally {
+      reply.close();
+    }
+  }
+
+  return readDocument(
+    root,
+    bytes,
+    type,
+    model,
+    jsonDecode(calibration),
+    loadReader: () => request<ReaderModels>(null, 0),
+    recognize: (input, page) => request<Rows>(input, page),
+  );
+});
+
+// The prepared page is already upright and grayscale. Send the luminance
+// plane directly, with neutral chroma and even row dimensions for NV21.
+// This avoids a second Android file decode and EXIF rotation.
+InputImage _input(im.Image gray) {
+  final w = (gray.width + 1) & ~1, h = (gray.height + 1) & ~1;
+  final bytes = Uint8List(w * h * 3 ~/ 2);
+  final plane = gray.getBytes(order: im.ChannelOrder.red);
+  bytes.fillRange(0, w * h, 255);
+  for (var y = 0; y < gray.height; y++) {
+    bytes.setRange(y * w, y * w + gray.width, plane, y * gray.width);
+  }
+  bytes.fillRange(w * h, bytes.length, 128);
+  return InputImage.fromBytes(
+    bytes: bytes,
+    metadata: InputImageMetadata(
+      size: Size(w.toDouble(), h.toDouble()),
+      rotation: InputImageRotation.rotation0deg,
+      format: InputImageFormat.nv21,
+      bytesPerRow: w,
+    ),
+  );
+}
+
 Future<Rows> _recognize(
   TextRecognizer recognizer,
-  String file,
+  InputImage input,
   int page,
 ) async {
-  final text = await recognizer.processImage(InputImage.fromFilePath(file));
+  final text = await recognizer.processImage(input);
   return [
     for (final block in text.blocks)
       for (final line in block.lines)
@@ -134,11 +244,41 @@ Future<(Json, Json)> readDocument(
   Uint8List bytes,
   String type,
   Uint8List model,
-  Json calibration,
-) async {
+  Json calibration, {
+  Future<ReaderModels> Function() loadReader = loadReaderModels,
+  Future<Rows> Function(InputImage, int)? recognize,
+}) async {
   await File(p.join(root, 'original')).writeAsBytes(bytes, flush: true);
-  final recognizer = TextRecognizer();
+  final recognizer = recognize == null ? TextRecognizer() : null;
   final hybrid = Hybrid(model, calibration);
+  OfflineReader? fallback;
+  var platformFailed = false, fallbackFailed = false;
+  Future<Rows> read(im.Image image, int index) async {
+    if (!platformFailed) {
+      try {
+        final input = _input(image);
+        final lines =
+            await (recognize != null
+                    ? recognize(input, index)
+                    : _recognize(recognizer!, input, index))
+                .timeout(const Duration(seconds: 12));
+        if (lines.any((line) => clean(line['text']).isNotEmpty)) return lines;
+      } on Exception {
+        platformFailed = true;
+      }
+    }
+    if (fallbackFailed) return [];
+    try {
+      final reader = fallback ??= OfflineReader(await loadReader());
+      return reader.read(image, index);
+    } catch (_) {
+      // Keep the original and an editable review even if neither engine can
+      // read this page. Never turn an unread amount into a zero-value expense.
+      fallbackFailed = true;
+      return [];
+    }
+  }
+
   PdfDocument? doc;
   try {
     if (type == 'application/pdf') doc = await PdfDocument.openData(bytes);
@@ -171,7 +311,7 @@ Future<(Json, Json)> readDocument(
       var ready = enhanced(page), faded = enhanced(page, faded: true);
       final out = File(file(i, 'enhanced'));
       await out.writeAsBytes(im.encodePng(ready, level: 2));
-      var boxes = await _recognize(recognizer, out.path, i);
+      var boxes = await read(ready, i);
       final angle = skew(boxes);
       if (angle.abs() >= 1.5) {
         if (angle.abs() > maxAngle.abs()) maxAngle = angle;
@@ -186,7 +326,7 @@ Future<(Json, Json)> readDocument(
           interpolation: im.Interpolation.linear,
         );
         await out.writeAsBytes(im.encodePng(ready, level: 2));
-        boxes = await _recognize(recognizer, out.path, i);
+        boxes = await read(ready, i);
       }
       await File(file(i, 'faded')).writeAsBytes(im.encodePng(faded, level: 2));
       warped = warped || !identical(gray, cropped) || angle.abs() >= 1.5;
@@ -227,7 +367,8 @@ Future<(Json, Json)> readDocument(
         conf['total_sen'] < .42) {
       final faded = <Json>[];
       for (var i = 1; i <= count; i++) {
-        faded.addAll(await _recognize(recognizer, file(i, 'faded'), i));
+        final page = decode(await File(file(i, 'faded')).readAsBytes());
+        faded.addAll(await read(page, i));
       }
       final alt = evaluate(faded);
       if (betterPass(alt.$1, draft)) {
@@ -251,7 +392,13 @@ Future<(Json, Json)> readDocument(
       if (pass == 'faded_enhanced') await tmp.copy(file(i, 'enhanced'));
       await tmp.delete();
     }
-    draft['extractor_meta'].addAll({'pass_used': pass, 'deskew_deg': maxAngle});
+    draft['extractor_meta'].addAll({
+      'pass_used': pass,
+      'deskew_deg': maxAngle,
+      'platform_reader_failed': platformFailed,
+      'fallback_used': fallback != null,
+      'fallback_failed': fallbackFailed,
+    });
     if (count > 1) {
       final pages = <int>{
         for (final row in raw['rows'])
@@ -265,8 +412,17 @@ Future<(Json, Json)> readDocument(
     }
     return (draft, raw);
   } finally {
+    fallback?.close();
     hybrid.close();
     await doc?.close();
-    await recognizer.close();
+    if (recognizer != null) await _closeReader(recognizer);
+  }
+}
+
+Future<void> _closeReader(TextRecognizer recognizer) async {
+  try {
+    await recognizer.close().timeout(const Duration(seconds: 2));
+  } on Exception {
+    // A failed channel teardown must not discard a completed receipt.
   }
 }

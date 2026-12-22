@@ -6,6 +6,8 @@ An offline Flutter app for a 14-week semester. Scan a receipt, check its origina
 
 ## Android demo
 
+For [v1.0.1](https://github.com/Hikari9Riki/pocketledger-flutter/releases/tag/v1.0.1), install the APK over v1.0.0 and choose **Update**. Keep the existing app and its data. Both photo options now pass upright pixels directly to the reader. If it fails or returns no text, the app tries the bundled PP-OCR reader offline. Check the items against the original, especially on faded paper.
+
 The local build is at `build/app/outputs/flutter-apk/app-release.apk`. Transfer it to a test phone and open the file to install. This release-mode build uses the local Android debug key for the demonstration. Configure a private release key before store distribution. The APK and signing keys are excluded from Git.
 
 1. Create a semester, pick the start date and divide the plan among categories. The term covers 98 calendar days including breaks.
@@ -27,6 +29,8 @@ flutter test --no-pub --concurrency=1 --reporter expanded
 flutter build apk --release
 ```
 
+For all three Windows fallback tests, set `$env:ORT_DLL` to the absolute path of an x64 ONNX Runtime 1.22+ `onnxruntime.dll` before running the tests. The tests can also use the existing v2 workspace runtime. Without either, these three Windows tests are skipped. The Android build bundles its own runtime.
+
 For the native integration test, connect a test Android phone with debugging enabled. Use `flutter devices` to get its ID, then run `flutter test integration_test/offline_test.dart -d DEVICE_ID`. The test creates synthetic images, a two-page PDF and a separate ledger. The physical acceptance run uses the installed release APK with the laptop disconnected. See [the device checklist](docs/ACCEPTANCE.md#phone-verification).
 
 ## Implementation
@@ -46,7 +50,9 @@ The APK requires no laptop service, account, cloud storage or Python runtime. Un
 
 The original ONNX file, calibration JSON and SQL migration were copied directly from Project Development FYP 1 v2. No training, fine-tuning or recalibration was performed. The source files under `assets/` are byte-preserved in Git. Desktop benchmark files under `docs/reference-desktop/` describe the supplied v2 work. Phone metrics are pending.
 
-The app uses ML Kit and Dart image processing in place of the desktop RapidOCR and OpenCV pipeline. The four reference comparisons cover fixed recognition boxes. They establish parity on those inputs only. The mobile forms reject malformed thousands separators and exponent notation, and require explicit confirmation for a receipt without usable line items.
+The app uses ML Kit and Dart image processing. The [offline fallback](lib/scanner/offline_ocr.dart) uses the pre-trained PP-OCRv6 small detection and recognition models distributed with RapidOCR 3.10.0. Both files were copied unchanged from the existing v2 installation. The character list comes from the recognizer metadata. See the [RapidOCR license](assets/ocr/LICENSE) and [model checksums](docs/ACCEPTANCE.md). No receipt images are required for the synthetic tests.
+
+The four reference comparisons cover fixed recognition boxes. They establish parity on those inputs only. The mobile forms reject malformed thousands separators and exponent notation, and require explicit confirmation for a receipt without usable line items.
 
 ## Widget previews
 

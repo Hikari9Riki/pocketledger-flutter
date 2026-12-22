@@ -121,6 +121,35 @@ void main() {
       }
     },
   );
+  test(
+    'F4 both readers unavailable leaves a reviewable original and no invented total',
+    () async {
+      final dir = Directory.systemTemp.createTempSync('unread-');
+      addTearDown(() => dir.delete(recursive: true));
+      final bytes = im.encodePng(im.Image(width: 120, height: 160));
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(
+            const MethodChannel('google_mlkit_text_recognizer'),
+            (call) async =>
+                throw PlatformException(code: 'TextRecognizerError'),
+          );
+      final (draft, _) = await readDocument(
+        dir.path,
+        bytes,
+        'image/png',
+        File('assets/models/receipt_hybrid_v2.onnx').readAsBytesSync(),
+        jsonDecode(
+          File('assets/models/calibration_v2.json').readAsStringSync(),
+        ),
+        loadReader: () async => throw StateError('Unavailable'),
+      );
+      expect(draft['summary']['total_sen'], isNull);
+      expect(draft['audit']['review_required'], isTrue);
+      expect(draft['extractor_meta']['fallback_failed'], isTrue);
+      expect(File('${dir.path}/original').readAsBytesSync(), bytes);
+      expect(File('${dir.path}/1-original.png').existsSync(), isTrue);
+    },
+  );
   for (final (index, sample) in cases.indexed) {
     test(
       'v2 Python reference $index • spatial rows, 96/48 floats and ONNX',

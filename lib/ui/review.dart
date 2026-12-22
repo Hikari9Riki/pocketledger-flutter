@@ -4,14 +4,23 @@ class Scan extends StatefulWidget {
   final Session s;
   final String? initial;
   final Future<String?> Function()? camera;
-  const Scan(this.s, {super.key, this.initial, this.camera});
+  final Future<String?> Function()? gallery;
+  final Future<Json> Function(Ledger, int, String, void Function(String)) scan;
+  const Scan(
+    this.s, {
+    super.key,
+    this.initial,
+    this.camera,
+    this.gallery,
+    this.scan = scanFile,
+  });
   @override
   State<Scan> createState() => _ScanState();
 }
 
 class _ScanState extends State<Scan> {
   bool busy = false;
-  String stage = '', error = '', filename = '';
+  String stage = '', error = '';
   @override
   void initState() {
     super.initState();
@@ -28,14 +37,15 @@ class _ScanState extends State<Scan> {
       busy = true;
       stage = 'Choose receipt';
       error = '';
-      filename = '';
     });
+    String? source;
     try {
-      String? source;
       if (kind == null) {
         source = widget.initial;
       } else if (kind == 'camera' && widget.camera != null) {
         source = await widget.camera!();
+      } else if (kind == 'gallery' && widget.gallery != null) {
+        source = await widget.gallery!();
       } else if (kind == 'file') {
         final files = await FilePicker.platform.pickFiles(
           type: FileType.custom,
@@ -49,9 +59,8 @@ class _ScanState extends State<Scan> {
         ))?.path;
       }
       if (source == null || !mounted) return;
-      filename = path.basename(source);
       final s = widget.s;
-      final record = await scanFile(s.ledger, s.budget!.id, source, (v) {
+      final record = await widget.scan(s.ledger, s.budget!.id, source, (v) {
         if (mounted) setState(() => stage = v);
       });
       if (!mounted) return;
@@ -75,7 +84,9 @@ class _ScanState extends State<Scan> {
     } on PlatformException {
       if (mounted) {
         setState(
-          () => error = kind == 'camera'
+          () => error = source != null
+              ? 'Could not open this receipt. Try again or enter the details manually.'
+              : kind == 'camera'
               ? 'Camera unavailable. Choose a photo or enter manually.'
               : 'Choose another file or enter manually.',
         );
@@ -100,7 +111,6 @@ class _ScanState extends State<Scan> {
       panel([
         const Icon(Icons.document_scanner_outlined, color: green, size: 52),
         space,
-        if (filename.isNotEmpty) Text(filename, style: caption),
         if (busy) ...[
           gap,
           Text(stage, style: titleStyle),

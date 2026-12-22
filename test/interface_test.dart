@@ -100,6 +100,38 @@ void main() {
     expect(t.widget<ListView>(list).controller, same(controller));
     expect(find.text('No matching purchases.'), findsOneWidget);
   });
+  for (final button in ['Take photo', 'Choose photo']) {
+    testWidgets(
+      'F1 $button does not blame the camera for a processing failure',
+      (t) async {
+        await size(t, 360);
+        String? received;
+        await t.pumpWidget(
+          app(
+            Scan(
+              session,
+              camera: () async => 'camera.jpg',
+              gallery: () async => 'gallery.png',
+              scan: (_, _, image, progress) async {
+                received = image;
+                progress('Reading receipt');
+                throw PlatformException(code: 'processing');
+              },
+            ),
+          ),
+        );
+        await t.tap(find.text(button));
+        await t.pumpAndSettle();
+        expect(received, button == 'Take photo' ? 'camera.jpg' : 'gallery.png');
+        expect(find.textContaining('Camera unavailable'), findsNothing);
+        expect(
+          find.textContaining('Could not open this receipt'),
+          findsOneWidget,
+        );
+        expect(find.text('Enter manually'), findsOneWidget);
+      },
+    );
+  }
   testWidgets('F24 denied camera retains photo, PDF and manual choices', (
     t,
   ) async {

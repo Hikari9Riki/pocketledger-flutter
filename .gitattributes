@@ -3,4 +3,5 @@
 *.onnx binary
 assets/db/* -text
 assets/models/* -text
+assets/ocr/* -text
 docs/reference-desktop/* -text
